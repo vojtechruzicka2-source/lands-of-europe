@@ -20,6 +20,7 @@ artifact "Lands of Europe" on claude.ai is version 1, without a real map underne
 4. Run `python3 -m unittest discover tests`.
 5. Commit to `main`, then publish: `git subtree split --prefix page -b gh-pages` and push `gh-pages`.
 
+If `page/app.js` changed, raise the number in `app.js?v=…` in `page/index.html`, or browsers may keep the old copy for a while.
 Keep `data/colours.json` in the commit, so states keep their colours next time.
 
 ## Layout
