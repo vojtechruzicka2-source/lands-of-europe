@@ -338,7 +338,7 @@ async function start() {
   if (!MEASURES[ui.mode]) ui.mode = 'states';
   if (!STYLES[ui.base]) ui.base = 'quiet';
   controls(); apply();
-  const data = fetch('map-data.json').then(r => { if (!r.ok) throw new Error(`map-data.json ${r.status}`); return r.json(); });
+  const data = fetch('map-data.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(`map-data.json ${r.status}`); return r.json(); });
   data.catch(() => {});
   let style = { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#dfe6e8' } }], glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf' };
   try { style = await baseStyle(ui.base); } catch (e) { console.error(e); say('The map background did not load. Check your connection.'); }
