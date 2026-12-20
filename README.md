@@ -5,7 +5,8 @@ Eurostat NUTS 2024 districts.
 
 - Map underneath: OpenFreeMap (OpenStreetMap data, no key), drawn by MapLibre GL JS 5.24.0
 - The states layer: `page/map-data.json`, written by `pipeline/build.py`
-- Hosting: GitHub Pages serves the contents of `page/` from the `gh-pages` branch
+- Live page: https://vojtechruzicka2-source.github.io/lands-of-europe/
+- Repository: https://github.com/vojtechruzicka2-source/lands-of-europe (GitHub Pages serves the contents of `page/` from the `gh-pages` branch)
 - Needs Python 3 with `openpyxl`. The page has no build step.
 
 Pages hosted inside Claude cannot load map tiles from outside, so this page has to live on its own address. The older

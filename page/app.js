@@ -18,7 +18,7 @@ const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const panel = $('panel'), tip = $('tip');
 const narrow = matchMedia('(max-width:759px)'), still = matchMedia('(prefers-reduced-motion:reduce)');
-let map, meta = {}, states = [], byId = new Map(), districts = new Map(), sources = null, styled = false, ready = false;
+let map = null, meta = {}, states = [], byId = new Map(), districts = new Map(), sources = null, styled = false, ready = false;
 let hover = null, chosen = null, mark = null;
 
 /* ---------- data ---------- */
@@ -85,6 +85,7 @@ async function baseStyle(name) {
 }
 
 async function useBase(name) {
+  if (!map) return;
   try {
     const style = await baseStyle(name);
     if (name !== ui.base) return; /* switched again meanwhile */
@@ -182,16 +183,19 @@ function clear() { /* space the controls take at each side */
 const pace = () => ({ duration: still.matches ? 0 : 900 });
 const corners = b => [[b[0], b[1]], [b[2], b[3]]];
 function frame(box, most) {
+  if (!map) return;
   const view = map.cameraForBounds(corners(box), { padding: clear(), maxZoom: most });
   if (view) map.easeTo({ ...view, ...pace() });
 }
 function home(now) {
+  if (!map) return;
   const view = map.cameraForBounds(corners(meta.opening_view || [-10.5, 34.6, 44.9, 70.2]), { padding: clear() });
   if (!view) return;
   if (narrow.matches) view.zoom += .2;
   now ? map.jumpTo(view) : map.easeTo({ ...view, ...pace() });
 }
 function reveal(b) { /* slide the map only if the thing is behind a control or off the edge */
+  if (!map) return;
   const c = clear(), W = map.getContainer().clientWidth, H = map.getContainer().clientHeight, p = map.project([b[0], b[3]]), q = map.project([b[2], b[1]]);
   const push = (lo, hi, a, z) => hi - lo > z - a ? (lo + hi - a - z) / 2 : lo < a ? lo - a : hi > z ? hi - z : 0;
   const dx = push(p.x, q.x, c.left, W - c.right), dy = push(p.y, q.y, c.top, H - c.bottom);
@@ -320,7 +324,7 @@ function controls() {
   });
   $('clear').addEventListener('click', () => { $('q').value = ''; renderList(); $('q').focus(); });
   $('grip').addEventListener('click', () => sheet(panel.dataset.open === 'half' || panel.dataset.open === 'full' ? 'peek' : 'half'));
-  $('in').addEventListener('click', () => map.zoomIn()); $('out').addEventListener('click', () => map.zoomOut());
+  $('in').addEventListener('click', () => map?.zoomIn()); $('out').addEventListener('click', () => map?.zoomOut());
   $('home').addEventListener('click', () => home());
   addEventListener('keydown', e => { if (e.key === 'Escape') { layersOpen(false); if (chosen) close(); } });
   addEventListener('hashchange', fromHash);
@@ -340,15 +344,17 @@ async function start() {
   try { style = await baseStyle(ui.base); } catch (e) { console.error(e); say('The map background did not load. Check your connection.'); }
   try {
     map = new maplibregl.Map({ container: 'map', style, center: [14, 52], zoom: 3, minZoom: 1.5, maxZoom: 16, dragRotate: false, pitchWithRotate: false, touchPitch: false, renderWorldCopies: false, attributionControl: false });
-  } catch (e) { console.error(e); say('This browser could not start the map. Try a current version of Chrome, Safari or Firefox.'); return; }
-  map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation();
-  map.on('style.load', () => { styled = true; addStates(); });
-  home(true); listen();
+  } catch (e) { console.error(e); map = null; say('This browser could not draw the map. The list of states still works.'); }
+  if (map) {
+    map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation();
+    map.on('style.load', () => { styled = true; addStates(); });
+    home(true); listen();
+  }
   try {
     unpack(await data);
     $('sub').textContent = `${meta.states} states made from ${num.format(meta.districts)} districts`;
     $('built').textContent = `${meta.credit}. Built ${new Date(meta.built + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} from ${meta.workbook}.`;
-    map.addControl(new maplibregl.AttributionControl({ compact: false, customAttribution: meta.credit.split('. ')[0] }), 'bottom-right');
+    map?.addControl(new maplibregl.AttributionControl({ compact: false, customAttribution: meta.credit.split('. ')[0] }), 'bottom-right');
     renderList(); home(true);
     addStates(); fromHash();
   } catch (e) { console.error(e); $('sub').textContent = 'The states did not load. Reload the page to try again.'; }
