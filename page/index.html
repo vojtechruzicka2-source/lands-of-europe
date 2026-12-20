@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lands of Europe</title>
+<meta name="description" content="A layer of 173 imagined states on a real OpenStreetMap map of Europe, merged from today's statistical districts.">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f5f6e'/%3E%3Cpath d='M6 9l7-3 6 3 7-3v17l-7 3-6-3-7 3z' fill='%23fff'/%3E%3Cpath d='M13 6v17M19 9v17' stroke='%230f5f6e' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.css">
+<style>
+:root{color-scheme:light;--paper:#fff;--ink:#182a30;--soft:#51646b;--rule:#d9e2e3;--tint:#e9f3f4;--go:#0f5f6e;--shade:0 1px 6px rgb(0 0 0/.22)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#dfe6e8;color:var(--ink);font:16px/1.45 "Fira Sans",system-ui,sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+h1,h2,h3,p,ul,dl,dd,fieldset{margin:0;padding:0;border:0}ul{list-style:none}
+[hidden]{display:none!important}
+#app{height:100%;display:grid;grid-template-columns:352px minmax(0,1fr)}
+
+/* list, search and details */
+#panel{background:var(--paper);display:flex;flex-direction:column;height:100%;overflow:hidden;z-index:3}
+#panel header{padding:22px 20px 14px}
+h1{font-size:32px;line-height:1.05;font-weight:600;letter-spacing:-.01em}
+#sub{color:var(--soft);font-size:15px;margin-top:6px}
+#grip{display:none}
+.find{position:relative;margin-top:14px}
+#q{width:100%;height:46px;border:1.5px solid var(--rule);border-radius:8px;background:var(--tint);padding:0 44px 0 14px}
+#q::placeholder{color:var(--soft);opacity:1}#q::-webkit-search-cancel-button{display:none}
+#clear{position:absolute;right:0;top:0;width:44px;height:46px;font-size:22px;color:var(--soft)}
+#browse,#card{flex:1;overflow-y:auto;overscroll-behavior:contain}
+.sort{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:0 20px 6px;font-size:14px;color:var(--soft)}
+.sort label{white-space:nowrap}
+#sort{border:0;background:none;color:var(--go);font-weight:500;min-height:44px;font-size:16px;padding:0 2px}
+#sort option{background:var(--paper);color:var(--ink)}
+#list button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;width:100%;text-align:left;padding:10px 20px;min-height:44px;align-items:baseline;border-top:1px solid var(--rule)}
+#list b{font-weight:500}#list span{color:var(--soft);font-variant-numeric:tabular-nums;font-size:15px}
+#list small{grid-column:1/-1;font-size:14px;color:var(--soft)}
+#none,#built{padding:14px 20px;color:var(--soft);font-size:15px}
+@media(hover:hover){#list button:hover,.units button:hover{background:var(--tint)}}
+#card{padding:0 20px 24px}
+.top{display:flex;justify-content:space-between;gap:12px;position:sticky;top:0;background:var(--paper);z-index:1}
+.top button{min-height:44px;color:var(--go);font-weight:500}
+h2{font-size:30px;line-height:1.1;font-weight:600;margin-top:6px;overflow-wrap:break-word}h2:focus{outline:0}
+.local{font-size:18px;color:var(--soft);margin-top:4px}
+.seat{margin-top:10px;font-size:17px}.seat b{font-weight:600}
+.figs{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px;margin-top:16px;padding:14px 0;border-block:1px solid var(--rule)}
+.figs div:first-child{grid-column:1/-1}
+.figs dt{font-size:14px;color:var(--soft)}.figs dd{font-size:21px;font-weight:500;line-height:1.2}.figs div:first-child dd{font-size:30px;font-weight:600}
+.note{margin-top:14px;padding:10px 12px;background:var(--tint);border-radius:8px;font-size:15px}
+h3{font-size:17px;font-weight:600;margin:18px 0 2px}.from{color:var(--soft);font-size:15px;margin-bottom:8px}
+.units button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;width:100%;text-align:left;padding:9px 0;min-height:44px;align-items:center;border-top:1px solid var(--rule);font-size:15px;line-height:1.3}
+.units button[aria-pressed=true]{font-weight:600;color:var(--go)}
+.units span{color:var(--soft);font-variant-numeric:tabular-nums;font-weight:400}
+
+/* map and its controls */
+#stage{position:relative;height:100%;overflow:hidden}
+#map{position:absolute;inset:0}
+.seg{display:flex;background:var(--paper);border-radius:9px;padding:3px}
+.seg label{position:relative;flex:1 1 auto;display:flex;align-items:center;justify-content:center;min-height:38px;padding:0 13px;border-radius:7px;font-size:15px;font-weight:500;white-space:nowrap;color:var(--soft)}
+.seg input,.sw input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.seg label:has(:checked){background:var(--go);color:#fff}
+.seg label:has(:focus-visible),.sw:has(:focus-visible){outline:3px solid var(--go);outline-offset:2px}
+#mode{position:absolute;left:14px;top:14px;box-shadow:var(--shade)}
+#open{display:none}
+#layers{position:absolute;right:14px;top:14px;width:248px;background:var(--paper);border-radius:11px;box-shadow:var(--shade);padding:14px}
+#layers .seg{background:var(--tint);margin-bottom:12px}
+#layers p{display:flex;justify-content:space-between;font-size:14px;color:var(--soft)}#layers p b{font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
+#strength{width:100%;height:34px;margin:0;accent-color:var(--go);cursor:pointer}
+.sw{position:relative;display:flex;align-items:center;gap:10px;min-height:40px;font-size:15px;font-weight:500}
+.sw::before{content:"";width:18px;height:18px;border-radius:5px;border:1.5px solid var(--soft);flex:none}
+.sw:has(:checked)::before{background:var(--go) linear-gradient(#fff,#fff) center/8px 8px no-repeat;border-color:var(--go)}
+#key{position:absolute;left:14px;bottom:34px;width:300px;background:var(--paper);border-radius:9px;box-shadow:var(--shade);padding:9px 13px;font-size:14px;pointer-events:none}
+#key p{font-weight:500;margin-bottom:5px}#bars{display:flex;background:#f4f5f5}#bars i{flex:1;height:12px}
+#ticks{position:relative;height:18px;font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}#ticks span{position:absolute;transform:translateX(-50%)}
+#zoom{position:absolute;right:14px;bottom:44px;display:grid;background:var(--paper);border-radius:9px;box-shadow:var(--shade)}
+#zoom button{width:44px;height:44px;display:grid;place-items:center}#zoom button+button{border-top:1px solid var(--rule)}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#tip{position:absolute;left:0;top:0;max-width:260px;background:var(--ink);color:#fff;padding:8px 11px;border-radius:8px;font-size:14px;line-height:1.35;pointer-events:none;z-index:2}
+#tip b{display:block;font-size:16px;font-weight:600}
+#alert{position:absolute;left:50%;top:74px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 28px);background:var(--ink);color:#fff;border-radius:9px;padding:9px 14px;font-size:15px;z-index:2}
+.maplibregl-ctrl-attrib{font:13px/1.3 "Fira Sans",system-ui,sans-serif!important;color:var(--ink)}
+
+@media(max-width:1180px) and (min-width:760px){#app{grid-template-columns:300px minmax(0,1fr)}}
+@media(max-width:1060px){
+#open{display:flex;align-items:center;gap:8px;position:absolute;right:14px;top:14px;min-height:44px;padding:0 14px;background:var(--paper);border-radius:9px;box-shadow:var(--shade);font-size:15px;font-weight:500}
+#open[aria-expanded=true]{background:var(--go);color:#fff}
+#layers{top:66px}#layers:not([data-open]){display:none}
+}
+@media(max-width:759px){
+#app{display:block}
+#panel{position:fixed;inset:auto 0 0;height:148px;border-radius:16px 16px 0 0;box-shadow:0 -2px 18px rgb(0 0 0/.22);transition:height .25s ease}
+#panel[data-open=half]{height:52%}#panel[data-open=full]{height:84%}
+#panel header{padding:0 16px 10px}
+#grip{display:block;width:100%;height:26px;position:relative}#grip::after{content:"";position:absolute;left:50%;top:10px;width:44px;height:5px;margin-left:-22px;border-radius:3px;background:var(--rule)}
+h1{font-size:24px}#sub{font-size:14px;margin-top:2px}.find{margin-top:10px}
+#panel[data-view=card] header{padding-bottom:0}#panel[data-view=card] :is(h1,#sub,.find){display:none}
+.sort,#list button,#none,#built{padding-inline:16px}#card{padding-inline:16px}h2{font-size:26px;margin-top:0}.seat{margin-top:6px}
+.figs{margin-top:10px;padding:10px 0;grid-template-columns:1.3fr 1fr 1fr;gap:10px}.figs div:first-child{grid-column:auto}.figs dd,.figs div:first-child dd{font-size:17px;font-weight:600}
+#mode{left:10px;right:10px;top:10px}#mode label{padding:0 6px;min-height:40px;font-size:14px}
+#open{right:10px;top:64px}
+#layers{right:10px;top:116px;width:min(290px,calc(100% - 20px))}.sw{min-height:44px}
+#key{left:10px;bottom:196px;width:246px}#zoom{right:10px;bottom:196px}#zoom button:not(#home){display:none}#zoom button+button{border:0}
+#alert{top:70px;left:10px;transform:none;max-width:calc(100% - 150px)}
+#map .maplibregl-ctrl-bottom-right{bottom:148px;left:0}#map .maplibregl-ctrl-attrib{font-size:12px!important;line-height:1.25!important;background:rgb(255 255 255/.9)}
+}
+@media(max-width:759px) and (max-height:560px){#panel{height:118px}#sub{display:none}#key,#zoom{bottom:166px}#map .maplibregl-ctrl-bottom-right{bottom:118px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+<aside id="panel" data-view="browse">
+  <header>
+    <button id="grip" aria-label="Show or hide the list of states" aria-expanded="false"></button>
+    <h1>Lands of Europe</h1>
+    <p id="sub">Loading the states…</p>
+    <div class="find">
+      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="State, capital or district" aria-label="Find a state, capital or district">
+      <button id="clear" aria-label="Clear the search" hidden>×</button>
+    </div>
+  </header>
+  <div id="browse">
+    <div class="sort"><label>Sort by <select id="sort"><option value="name">name</option><option value="population">population</option><option value="area">area</option><option value="density">density</option></select></label><span id="count"></span></div>
+    <ul id="list"></ul>
+    <p id="none" hidden></p>
+    <p id="built"></p>
+  </div>
+  <section id="card" hidden aria-label="State details"></section>
+</aside>
+
+<main id="stage">
+  <div id="map"></div>
+  <fieldset class="seg" id="mode" aria-label="Colour the states by">
+    <label><input type="radio" name="mode" value="states" checked>States</label>
+    <label><input type="radio" name="mode" value="population">Population</label>
+    <label><input type="radio" name="mode" value="area">Area</label>
+    <label><input type="radio" name="mode" value="density">Density</label>
+  </fieldset>
+  <button id="open" aria-expanded="false" aria-controls="layers"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3l7 4-7 4-7-4zM3 11l7 4 7-4"/></svg>Layers</button>
+  <div id="layers">
+    <fieldset class="seg" id="base" aria-label="Map style">
+      <label><input type="radio" name="base" value="quiet" checked>Quiet map</label>
+      <label><input type="radio" name="base" value="detailed">Detailed</label>
+    </fieldset>
+    <p><label for="strength">Strength of the states</label><b id="percent"></b></p>
+    <input id="strength" type="range" min="0" max="100" step="5">
+    <label class="sw"><input type="checkbox" id="show-districts">Districts</label>
+    <label class="sw"><input type="checkbox" id="show-capitals">Capitals</label>
+    <label class="sw"><input type="checkbox" id="show-today">Today’s countries</label>
+  </div>
+  <div id="key" hidden><p></p><div id="bars"></div><div id="ticks"></div></div>
+  <div id="zoom">
+    <button id="in" aria-label="Zoom in"><svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></svg></button>
+    <button id="out" aria-label="Zoom out"><svg viewBox="0 0 20 20"><path d="M4 10h12"/></svg></button>
+    <button id="home" aria-label="Show all of Europe"><svg viewBox="0 0 20 20"><path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5"/></svg></button>
+  </div>
+  <div id="tip" hidden></div>
+  <p id="alert" role="status" hidden></p>
+</main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

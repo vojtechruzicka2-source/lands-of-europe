@@ -1,0 +1,37 @@
+{
+  "title": "Lands of Europe",
+  "workbook": "data/Lands_of_Europe.xlsx",
+  "capitals": "data/capitals.csv",
+  "colours": "data/colours.json",
+  "output": "page/map-data.json",
+
+  "sources": [
+    {
+      "sheet": "NUTS data",
+      "boundaries": "data/nuts3_2024_1m.topojson",
+      "id_property": "NUTS_ID",
+      "country_property": "CNTR_CODE",
+      "match": "prefix"
+    }
+  ],
+
+  "cuts": [
+    {
+      "shape": "CY000",
+      "keep": [33.0, 34.8],
+      "line": [[32.55, 35.25], [32.732, 35.14], [32.92, 35.088], [33.191, 35.173], [33.384, 35.163], [33.456, 35.101],
+               [33.476, 35.0], [33.526, 35.039], [33.675, 35.018], [33.866, 35.094], [33.974, 35.059], [34.1, 35.06]]
+    }
+  ],
+
+  "left_out": ["FRY10", "FRY20", "FRY30", "FRY40", "FRY50", "NO0B1", "NO0B2"],
+
+  "notes": {
+    "63": "Incomplete. So far this is only Blagoevgrad in Bulgaria; the rest, with Skopje, comes when North Macedonia is added.",
+    "137": "Incomplete. So far this is only the part in Ireland; Belfast and the rest come when the United Kingdom is added.",
+    "77": "The north of the island is not yet included. The dividing line is approximate."
+  },
+
+  "opening_view": [-10.5, 34.6, 44.9, 70.2],
+  "credit": "© EuroGeographics for the administrative boundaries. Source: Eurostat/GISCO, NUTS 2024"
+}
