@@ -103,8 +103,9 @@ extra. The Faroe Islands use the Eurostat 1:10M country outline. The widening fo
 
 To add a country: download its file, add a `kind` to `prepare_national.py` that gives each unit a `code` and `name`,
 run `python3 pipeline/prepare_national.py KIND SOURCE data/national/NAME.topojson`, and add the country under
-`countries` of the sub-NUTS source in `settings.json`, with `"match": "name"`, `"digits"` or `"aliases"` if its codes
-need it. Ireland (counties), France and Greece below NUTS 3 are next in the workbook's plans.
+`countries` of the sub-NUTS source in `settings.json` (of the non-NUTS source for a country outside NUTS), with
+`"match": "name"`, `"digits"` or `"aliases"` if its codes or names need it. Ireland (counties), France and Greece
+below NUTS 3 are next in the workbook's plans.
 
 ## How the layer sits on the map
 
