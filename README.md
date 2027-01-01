@@ -1,13 +1,14 @@
 # Lands of Europe
 
-173 imagined states as a layer on a real OpenStreetMap map. The states are built from an Excel workbook by merging
-Eurostat NUTS 2024 districts.
+178 imagined states as a layer on a real OpenStreetMap map. The states are built from an Excel workbook by merging
+districts: Eurostat NUTS 2024 regions, whole countries outside NUTS, and local units where a NUTS region is divided.
 
 - Map underneath: OpenFreeMap (OpenStreetMap data, no key), drawn by MapLibre GL JS 5.24.0
 - The states layer: `page/map-data.json`, written by `pipeline/build.py`
 - Live page: https://vojtechruzicka2-source.github.io/lands-of-europe/
 - Repository: https://github.com/vojtechruzicka2-source/lands-of-europe (GitHub Pages serves the contents of `page/` from the `gh-pages` branch)
-- Needs Python 3 with `openpyxl`. The page has no build step.
+- Needs Python 3 with `openpyxl`, and `g++` once: the build compiles a small polygon tool the first time it runs.
+  The page has no build step.
 
 Pages hosted inside Claude cannot load map tiles from outside, so this page has to live on its own address. The older
 artifact "Lands of Europe" on claude.ai is version 1, without a real map underneath.
@@ -23,33 +24,76 @@ artifact "Lands of Europe" on claude.ai is version 1, without a real map underne
 If `page/app.js` changed, raise the number in `app.js?v=…` in `page/index.html`, or browsers may keep the old copy for a while.
 Keep `data/colours.json` in the commit, so states keep their colours next time.
 
+## The workbook
+
+| Tab | One row per | Matched by |
+|---|---|---|
+| `summary` | state: ID, LAND, LOCAL NAME, CAPITAL | |
+| `NUTS3 data` | NUTS region | `NUTS` code; a shorter code takes every region that starts with it |
+| `non-NUTS data` | whole country outside NUTS | `ISO` code |
+| `sub-NUTS data` | local unit of a divided NUTS region | `NUTS3` code of the region and the unit's `LOCAL CODE` |
+
+A row of `NUTS3 data` whose LAND is `parsed` is not a district itself: the rows of `sub-NUTS data` with its code divide
+it. The build stops if a region is marked `parsed` without units, or a unit names a region that is not marked.
+Population and area are added up from the district rows, not measured from the shapes. An area of 0 is allowed (the
+Vatican). Columns are found by their headings, so extra columns, like the links in `sub-NUTS data`, are ignored.
+
 ## Layout
 
 | File | What it is |
 |---|---|
-| `settings.json` | Which tab goes with which boundary file, the Cyprus line, notes on incomplete states, opening view |
+| `settings.json` | Which tab goes with which boundary files, the Cyprus line, notes on incomplete states, opening view, credits |
 | `data/capitals.csv` | Capital coordinates, looked up by the name in the CAPITAL column |
 | `data/colours.json` | Written by the build; keeps colours stable between updates |
-| `data/nuts3_2024_1m.topojson` | Eurostat NUTS 2024 level 3, 1:1M, shrunk with `--pack` (in the repository; too big for the Claude project) |
+| `data/nuts3_2024_1m.topojson` | Eurostat NUTS 2024 level 3, 1:1M, shrunk with `--pack` |
+| `data/national/*.topojson` | Local units and small countries, written by `pipeline/prepare_national.py` (below) |
 | `pipeline/workbook.py` | Reads and checks the Excel file |
 | `pipeline/geometry.py` | Shared borders, merging, simplifying, label positions, area checks |
+| `pipeline/pieces.py` | Cuts NUTS regions into local units, fits small countries, stitches their borders to the neighbours |
+| `pipeline/clip.cpp`, `clip.py` | Polygon operations, using the Clipper2 library in `pipeline/vendor/clipper2` (Boost licence) |
+| `pipeline/prepare_national.py` | Turns downloaded national boundary files into `data/national/` |
 | `pipeline/build.py` | Runs everything |
 | `page/index.html`, `page/app.js` | The page |
 | `page/map-data.json` | The states layer (written by the build) |
-| `tests/test_pipeline.py` | Checks totals against Excel and that bad data is refused |
+| `tests/test_pipeline.py` | Checks totals against Excel, the cut regions, and that bad data is refused |
 
-If the boundary file is missing, download `NUTS_RG_01M_2024_4326_LEVL_3.geojson` from
+If the NUTS file is missing, download `NUTS_RG_01M_2024_4326_LEVL_3.geojson` from
 https://gisco-services.ec.europa.eu/distribution/v2/nuts/geojson and run
 `python3 pipeline/build.py --pack FILE data/nuts3_2024_1m.topojson NUTS_ID CNTR_CODE`.
 
 ## How districts become states
 
-Each row's code is matched to the NUTS 3 shapes that start with it, so `NL13` or `EE0` covers all the level 3 areas
-inside it. Every border is stored once with the area on each side; borders with the same state on both sides are dropped.
+Every border is stored once with the area on each side; borders with the same state on both sides are dropped.
 Neighbours therefore share exactly the same line, with no gaps. Borders are simplified by at most 100 m, and islets
 under 0.2 km² are left out.
 
-Population and area are added up from the district rows. They are not measured from the shapes.
+**Divided regions.** A `parsed` region keeps its NUTS outline, so it still meets its neighbours exactly. Inside, it is
+cut along the lines of the national file for its country: each unit takes the part of the region it covers. Where the
+national outline and the NUTS outline differ (a few hundred metres at most, and the Swiss lakes, which the Swiss
+districts leave out), the leftover goes to the nearest unit. The patch around the cut regions is then rebuilt from its
+lines, so the new borders meet their neighbours point for point. The tests check that the units add up to the region
+and that no stray line is left inside it.
+
+**Small countries.** Kosovo is in the NUTS file and is used from there. Andorra, San Marino and the Vatican fill the hole
+the NUTS map leaves for them exactly. Monaco and Gibraltar are widened into the sea, where the map's water covers the
+extra. The Faroe Islands use the Eurostat 1:10M country outline. The widening for each is `fit_km` in `settings.json`.
+
+## National boundary files
+
+| Country | Units | Source | Match |
+|---|---|---|---|
+| CZ | SO ORP | RÚIAN (ČÚZK), via github.com/miraysanver/cz-municipal-data `data/hranice/orp.geojson` | by name: RÚIAN codes differ from ČSÚ codes |
+| SK | okresy | ZBGIS (ÚGKK SR), via github.com/drakh/slovakia-gps-data `GeoJSON/epsg_4326/districts_epsg_4326.geojson` | code |
+| HU | járások | OpenStreetMap, via github.com/integralvision/geo-data-hungary `GeoJSON/l40-district` | KSH code, 3 digits |
+| AT | Bezirke | Statistik Austria 2021, via github.com/ginseng666/GeoJSON-TopoJSON-Austria `2021/simplified-95` | code |
+| CH | Bezirke | swisstopo swissBOUNDARIES3D 2014, via github.com/greenore/swiss-maps | BFS number; Graubünden's 2014 districts are today's regions and get the region numbers |
+| EL | regional units | github.com/peterdsp/greece-prefectures-and-units | `aliases` in settings: GR-58 → 0303, GR-51 → 0301 |
+| small countries | | Eurostat GISCO countries 2024, 1:10M | ISO code |
+
+To add a country: download its file, add a `kind` to `prepare_national.py` that gives each unit a `code` and `name`,
+run `python3 pipeline/prepare_national.py KIND SOURCE data/national/NAME.topojson`, and add the country under
+`countries` of the sub-NUTS source in `settings.json`, with `"match": "name"`, `"digits"` or `"aliases"` if its codes
+need it. Ireland (counties), France and Greece below NUTS 3 are next in the workbook's plans.
 
 ## How the layer sits on the map
 
@@ -57,23 +101,11 @@ Population and area are added up from the district rows. They are not measured f
 top. Borders go below the first label layer, state names above everything. Names of the countries and provinces that the
 states replace are hidden until "Today's countries" is switched on or the states are faded out completely.
 
-## Adding a country tab (Ireland, Slovakia, Czechia)
-
-1. The tab needs the same headings as `NUTS data`. Its `NUTS` column holds the national code.
-2. Remove that country's rows from `NUTS data`. The build stops if a country is in two tabs.
-3. Shrink the boundary file (longitude/latitude GeoJSON):
-   `python3 pipeline/build.py --pack in.geojson data/ireland.topojson CODE_PROPERTY`
-4. Add to `sources` in `settings.json`:
-   `{"sheet": "Ireland", "boundaries": "data/ireland.topojson", "id_property": "CODE_PROPERTY", "country_code": "IE", "match": "exact"}`
-
-Not built yet: lining up the outer border of such a file with its NUTS neighbours. Without it, thin gaps or overlaps show
-along that border, and the states on either side are not recognised as neighbours when colours are chosen. Build this with
-the first real file. It matters for Slovakia and Czechia, and hardly for Ireland.
-
 ## Adding any other country
 
-Add its rows to a tab as above, with any new states and capitals. Serbia, Montenegro, North Macedonia and Kosovo already
-have shapes in the NUTS file. Remove the matching entry under `notes` once a state is complete.
+Add its rows to `NUTS3 data` (Serbia, Montenegro and North Macedonia have shapes in the NUTS file) or, for a whole
+country outside NUTS, to `non-NUTS data` with its shape in `data/national/small_countries.topojson`. Add any new states
+and capitals. Remove the matching entry under `notes` once a state is complete.
 
 ## Staying on NUTS 2024
 
@@ -83,4 +115,7 @@ boundary file for a newer version without updating the codes.
 ## Credits
 
 - © EuroGeographics for the administrative boundaries. Source: Eurostat/GISCO. Non-commercial use only; keep the credit visible.
+- Local units: ČÚZK (Czechia); ÚGKK SR (Slovakia); © OpenStreetMap contributors via integralvision/geo-data-hungary, CC BY-SA (Hungary);
+  Statistik Austria and Flooh Perlot, CC BY 4.0 (Austria); © swisstopo (Switzerland); Petros Dhespollari, MIT (Greece).
+- Polygon operations: Clipper2 by Angus Johnson, Boost Software License.
 - Map: OpenFreeMap © OpenMapTiles, data from OpenStreetMap.

@@ -215,7 +215,7 @@ function listen() {
     tip.hidden = !s;
     if (!s) return;
     const d = ui.districts && districts.get(at('lands-district-fill', e.point));
-    tip.replaceChildren(el('b', { textContent: s.name }), ...[s.local, 'Capital: ' + s.capital, d && `District: ${d.name}, ${d.country}`].filter(Boolean).map(t => el('div', { textContent: t })));
+    tip.replaceChildren(el('b', { textContent: s.name }), ...[s.local, 'Capital: ' + s.capital, d && 'District: ' + (d.name === d.country ? d.name : `${d.name}, ${d.country}`)].filter(Boolean).map(t => el('div', { textContent: t })));
     const { x, y } = e.point, w = tip.offsetWidth, h = tip.offsetHeight, W = map.getContainer().clientWidth, H = map.getContainer().clientHeight;
     tip.style.transform = `translate(${Math.max(6, x + 16 + w > W ? x - w - 12 : x + 16)}px,${Math.max(6, y + 18 + h > H ? y - h - 10 : y + 18)}px)`;
   });
@@ -263,7 +263,7 @@ function choose(s, from) {
   const head = el('h2', { textContent: s.name, tabIndex: -1 });
   const list = el('ul', { className: 'units' }, ...s.units.map(d => {
     const b = el('button', { onclick: () => { mark = mark === d ? null : d; press(); outline(); if (mark) reveal(d.box); } },
-      el('div', { textContent: d.name + (several ? `, ${d.country}` : '') }), el('span', { textContent: num.format(d.population) }));
+      el('div', { textContent: d.name + (several && d.name !== d.country ? `, ${d.country}` : '') }), el('span', { textContent: num.format(d.population) }));
     b.unit = d; b.setAttribute('aria-pressed', false); return el('li', {}, b);
   }));
   const press = () => list.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.unit === mark));

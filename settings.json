@@ -7,11 +7,34 @@
 
   "sources": [
     {
-      "sheet": "NUTS data",
+      "sheet": "NUTS3 data",
+      "kind": "nuts",
+      "code_column": "NUTS",
       "boundaries": "data/nuts3_2024_1m.topojson",
       "id_property": "NUTS_ID",
       "country_property": "CNTR_CODE",
-      "match": "prefix"
+      "split_marker": "parsed"
+    },
+    {
+      "sheet": "non-NUTS data",
+      "kind": "country",
+      "code_column": "ISO",
+      "boundaries": "data/national/small_countries.topojson",
+      "fit_km": {"AD": 3, "SM": 3, "VA": 1, "MC": 1.5, "GI": 3}
+    },
+    {
+      "sheet": "sub-NUTS data",
+      "kind": "split",
+      "code_column": "LOCAL CODE",
+      "parent_column": "NUTS3",
+      "countries": {
+        "CZ": {"boundaries": "data/national/cz_orp.topojson", "match": "name"},
+        "SK": {"boundaries": "data/national/sk_okresy.topojson"},
+        "HU": {"boundaries": "data/national/hu_jarasok.topojson", "digits": 3},
+        "AT": {"boundaries": "data/national/at_bezirke.topojson"},
+        "CH": {"boundaries": "data/national/ch_bezirke.topojson"},
+        "EL": {"boundaries": "data/national/gr_units.topojson", "aliases": {"GR-58": "0303", "GR-51": "0301"}}
+      }
     }
   ],
 
@@ -33,5 +56,5 @@
   },
 
   "opening_view": [-10.5, 34.6, 44.9, 70.2],
-  "credit": "© EuroGeographics for the administrative boundaries. Source: Eurostat/GISCO, NUTS 2024"
+  "credit": "© EuroGeographics for the administrative boundaries. Source: Eurostat/GISCO, NUTS 2024 and countries 2024. Local units: ČÚZK (Czechia), ÚGKK SR (Slovakia), © OpenStreetMap contributors via integralvision/geo-data-hungary (Hungary), Statistik Austria and Flooh Perlot, CC BY 4.0 (Austria), © swisstopo (Switzerland), Petros Dhespollari (Greece)"
 }

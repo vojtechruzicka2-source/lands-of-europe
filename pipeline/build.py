@@ -15,6 +15,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import geometry as geo
+import pieces as pieces_mod
 import workbook
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,38 +32,138 @@ class BuildError(Exception):
 def build(root=ROOT):
     """Return (states layer as a TopoJSON dict, colours by state ID, report lines)."""
     settings = json.loads((root / "settings.json").read_text(encoding="utf-8"))
-    states, districts, errors = workbook.read(root / settings["workbook"], settings["sources"])
+    sources = settings["sources"]
+    states, districts, parsed, errors = workbook.read(root / settings["workbook"], sources)
     notes = []
 
     # 1. Match every row of the workbook to its shapes.
-    pieces, owner, files = {}, {}, {}
-    for number, source in enumerate(settings["sources"]):
-        file = source["boundaries"]
+    files = {}
+
+    def load(file, id_property, country_property=None):
         if file not in files:
-            shapes, props = geo.read_shapes(root / file, source["id_property"])
+            shapes, props = geo.read_shapes(root / file, id_property)
             for c in settings["cuts"]:
                 if c["shape"] in shapes:
                     shapes[c["shape"]], _ = geo.cut(shapes[c["shape"]], c["line"], c["keep"])
-            files[file] = {"shapes": shapes, "used": {}, "served": set(), "country": {
-                s: source.get("country_code") or props[s][source["country_property"]] for s in shapes}}
-        shapes, used = files[file]["shapes"], files[file]["used"]
-        for code, d in districts.items():
-            if d["source"] != number:
-                continue
-            found = [s for s in shapes if (s.startswith(code) if source["match"] == "prefix" else s == code)]
-            if not found:
-                errors.append(f"{d['where']}: code {code} ({d['name']}) is not in {file}.")
+            files[file] = {"shapes": shapes, "props": props, "used": {}, "served": set(), "country": {
+                s: props[s][country_property] if country_property else None for s in shapes}}
+        return files[file]
+
+    nuts_source = next(s for s in sources if s.get("kind", "nuts") == "nuts")
+    nuts = load(nuts_source["boundaries"], nuts_source["id_property"], nuts_source["country_property"])
+    pieces, owner, made = {}, {}, set()  # made: shapes cut or fitted here, to be stitched to their neighbours
+    regions = {}  # on the grid: the regions that were cut up or filled, to check for gaps afterwards
+
+    def take(file, code, found, where):
+        for s in found:
+            if s in file["used"]:
+                errors.append(f"{where}: {code} covers {s}, which {file['used'][s]} already covers.")
+            file["used"][s] = code
+            file["served"].add(file["country"][s])
+
+    for code, p in parsed.items():
+        found = [s for s in nuts["shapes"] if s.startswith(code)]
+        if not found:
+            errors.append(f"{p['where']}: code {code} ({p['name']}) is not in {nuts_source['boundaries']}.")
+        take(nuts, code, found, p["where"])
+    for code, d in districts.items():
+        source = sources[d["source"]]
+        if d["kind"] == "split":
+            continue
+        found = [s for s in nuts["shapes"] if s.startswith(code)]  # Kosovo is in NUTS, though outside the EU
+        if d["kind"] == "nuts" and not found:
+            errors.append(f"{d['where']}: code {code} ({d['name']}) is not in {nuts_source['boundaries']}.")
+            continue
+        if found:
+            take(nuts, code, found, d["where"])
             for s in found:
-                if s in used:
-                    errors.append(f"{d['where']}: {code} covers {s}, which {used[s]} already covers.")
-                used[s] = code
-                pieces[s] = shapes[s]
-                owner[s] = code
-                files[file]["served"].add(files[file]["country"][s])
+                pieces[s], owner[s] = nuts["shapes"][s], code
+            continue
+        countries = load(source["boundaries"], source.get("id_property", "code"))
+        if code not in countries["shapes"]:
+            errors.append(f"{d['where']}: {code} ({d['name']}) is in neither {nuts_source['boundaries']} "
+                          f"nor {source['boundaries']}.")
+            continue
+        shape = pieces_mod.to_grid(countries["shapes"][code])
+        km = source.get("fit_km", {}).get(code, 0)
+        land = [poly for s in near_shapes(nuts["shapes"], [shape], pieces_mod.steps(km, shape) + 10)
+                 for poly in pieces_mod.to_grid(nuts["shapes"][s])]
+        fitted = pieces_mod.from_grid(pieces_mod.fit(shape, land, km))
+        if not fitted:
+            errors.append(f"{d['where']}: {d['name']} ({code}) has no room left between the NUTS regions around it.")
+            continue
+        pieces[code], owner[code] = fitted, code
+        regions[code] = pieces_mod.to_grid(fitted)
+        nuts["served"].add(code)
+        made.add(code)
+
+    for parent, p in parsed.items():
+        if errors:
+            break
+        source = sources[districts[p["units"][0]]["source"]]
+        conf = source.get("countries", {}).get(parent[:2])
+        if not conf:
+            errors.append(f"{p['where']}: settings.json names no boundary file for the units of {parent[:2]}.")
+            continue
+        file = load(conf["boundaries"], "code")
+        by_name = defaultdict(list)
+        for s, pr in file["props"].items():
+            by_name[pr["name"].lower()].append(s)
+        units = []
+        for code in p["units"]:
+            d = districts[code]
+            if conf.get("match") == "name":
+                found = by_name.get(d["name"].lower(), [])
+                if len(found) != 1:
+                    errors.append(f"{d['where']}: {len(found) or 'no'} unit(s) called {d['name']} in {conf['boundaries']}.")
+                    continue
+                key = found[0]
+            else:
+                key = conf.get("aliases", {}).get(d["local"], d["local"])
+                if key not in file["shapes"]:
+                    errors.append(f"{d['where']}: unit {d['local']} ({d['name']}) is not in {conf['boundaries']}.")
+                    continue
+            units.append(pieces_mod.to_grid(file["shapes"][key]))
+        if len(units) != len(p["units"]):
+            continue
+        region = [poly for s in nuts["shapes"] if s.startswith(parent) for poly in pieces_mod.to_grid(nuts["shapes"][s])]
+        cut, _ = pieces_mod.split(region, units)
+        pieces_mod.tidy(region, cut)
+        for code, polys in zip(p["units"], cut):
+            pieces[code], owner[code] = pieces_mod.from_grid(polys), code
+            made.add(code)
+            if not pieces[code]:
+                errors.append(f"{districts[code]['where']}: {districts[code]['name']} does not overlap {parent}.")
+        regions[parent] = region
+        total = sum(districts[c]["population"] for c in p["units"])
+        if p["population"] and abs(total - p["population"]) > .01 * p["population"]:
+            notes.append(f"{p['where']}: {parent} ({p['name']}) has {p['population']:,} people, "
+                         f"but its units in the sub-NUTS tab add up to {total:,}.")
+
     for f in files.values():
         for s, country in f["country"].items():  # a country that now has its own file is ignored in the old one
             if country in f["served"] and s not in f["used"] and s not in settings["left_out"]:
                 notes.append(f"{s} is in no state, so only the plain map shows there.")
+
+    sides = {}
+    if not errors and made:  # rebuild the patch around the new shapes from its lines, so all borders meet
+        grid = {k: pieces_mod.to_grid(pieces[k])
+                for k in near_shapes(pieces, [pieces_mod.to_grid(pieces[k]) for k in made], 50)}
+        pieces_mod.snap(grid, made)
+        pieces_mod.weld(grid)
+        pieces_mod.clean(grid, made)
+        pieces_mod.node(grid)
+        found, unclaimed = pieces_mod.faces(grid)
+        for ring in unclaimed:  # inside a region that was cut up, nothing should be left unclaimed
+            x, y, _ = geo.label_spot([[ring]])
+            home = [c for c, polys in regions.items() if geo.inside((x, y), polys)]
+            if home:
+                notes.append(f"A gap of {geo.area_km2([[[geo.project((p[0] / pieces_mod.SCALE, p[1] / pieces_mod.SCALE)) for p in ring]]]):.1f} km² "
+                             f"is left in {home[0]} near {x / pieces_mod.SCALE:.3f}, {y / pieces_mod.SCALE:.3f}.")
+        back = lambda p: (round(p[0] / pieces_mod.SCALE, geo.GRID), round(p[1] / pieces_mod.SCALE, geo.GRID))
+        sides = {(back(a), back(b)): key for (a, b), key in found.items()}
+        for k in grid:
+            del pieces[k]
 
     with open(root / settings["capitals"], encoding="utf-8", newline="") as f:
         places = {r["capital"]: (float(r["lon"]), float(r["lat"])) for r in csv.DictReader(f)}
@@ -73,7 +174,7 @@ def build(root=ROOT):
         raise BuildError(errors)
 
     # 2. Cut all borders into shared arcs, then merge districts into states along them.
-    topo = geo.Topology(pieces, owner.get)
+    topo = geo.Topology(pieces, owner.get, sides)
     if topo.overlaps:
         a, b = topo.overlaps[0]
         raise BuildError([f"Shapes {a} and {b} cover the same land. Is a country in two boundary files?"])
@@ -141,7 +242,7 @@ def build(root=ROOT):
         "meta": {"title": settings["title"], "opening_view": settings["opening_view"],
                  "built": datetime.date.today().isoformat(), "workbook": Path(settings["workbook"]).name,
                  "states": len(states), "districts": len(districts), "credit": settings["credit"],
-                 "countries": sorted({"EL": "GR", "UK": "GB"}.get(c, c) for f in files.values() for c in f["served"])},
+                 "countries": sorted({"EL": "GR", "UK": "GB"}.get(c, c) for f in files.values() for c in f["served"] if c)},
         "transform": {"scale": [CELL, CELL], "translate": [0, 0]},
         "objects": {k: {"type": "GeometryCollection", "geometries": v} for k, v in
                     (("states", state_items), ("districts", district_items), ("borders", lines))},
@@ -151,6 +252,13 @@ def build(root=ROOT):
               f"countries; {people:,} people, {sum(s['area'] for s in states.values()):,.0f} km².",
               f"{len(notes)} thing(s) to check:" if notes else "Nothing to check."] + [f"- {n}" for n in notes]
     return data, colours, report
+
+
+def near_shapes(shapes, around, margin):
+    """Keys of the shapes (in degrees, on the grid) whose box meets the box of any of `around` (on the grid)."""
+    boxes = [pieces_mod.box(a, margin) for a in around]
+    return [k for k, polys in shapes.items() if pieces_mod.on_grid(polys)
+            and any(pieces_mod.meets(b, [v * pieces_mod.SCALE for v in pieces_mod.box(polys)]) for b in boxes)]
 
 
 def _colour(states, neighbours, path, notes):

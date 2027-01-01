@@ -46,6 +46,14 @@ def _clean(ring):
             out.append(p)
     if len(out) > 1 and out[0] == out[-1]:
         out.pop()
+    changed = True
+    while changed and len(out) > 2:  # remove spikes, where a border runs out and straight back
+        changed = False
+        for i in range(len(out)):
+            if out[i - 2] == out[i]:  # out[i - 1] is the tip; drop it and one copy of its base
+                out = out[i + 1:] + out[:max(0, i - 1)] if i >= 2 else [p for n, p in enumerate(out) if n not in ((i - 1) % len(out), i)]
+                changed = True
+                break
     return out
 
 
@@ -174,9 +182,11 @@ def _cross(a, b, c, d):
 class Topology:
     """Borders cut into arcs. left[i] and right[i] name the area on each side (None = sea)."""
 
-    def __init__(self, shapes, area_of):
-        """shapes: {piece: polygons}; area_of(piece): the area that piece is merged into."""
-        side = {}
+    def __init__(self, shapes, area_of, sides=None):
+        """shapes: {piece: polygons}; area_of(piece): the area that piece is merged into.
+
+        sides: more borders given directly, as {(a, b): piece on the left of a → b}."""
+        side = dict(sides or {})
         self.overlaps = []
         for piece, polygons in shapes.items():
             for poly in polygons:

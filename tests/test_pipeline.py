@@ -29,7 +29,7 @@ class Pipeline(unittest.TestCase):
             (root / "settings.json").write_text(json.dumps(config), encoding="utf-8")
             path = root / config["workbook"]
             path.chmod(0o644)
-            book = openpyxl.load_workbook(path)
+            book = openpyxl.load_workbook(path, data_only=True)  # a saved copy keeps values, not formulas
             change(book)
             book.save(path)
             with self.assertRaises(build.BuildError) as caught:
@@ -48,7 +48,8 @@ class Pipeline(unittest.TestCase):
         self.assertEqual({s["id"] for s in states}, set(excel))
         for s in states:
             row, p = excel[s["id"]], s["properties"]
-            self.assertEqual((p["name"], p["capital"], p["population"]), (row[2], row[5], row[7]))
+            self.assertEqual((p["name"], p["capital"], p["population"]),
+                             (" ".join(row[2].split()), " ".join(row[5].split()), row[7]))
             self.assertAlmostEqual(p["area"], row[6], 1)
 
     def test_states_cover_exactly_their_districts(self):
@@ -74,23 +75,23 @@ class Pipeline(unittest.TestCase):
 
     def test_unknown_code_is_named(self):
         def change(book):
-            book["NUTS data"]["B2"] = "DEZZ9"
-        self.assertIn("NUTS data row 2: code DEZZ9", self.broken(change))
+            book["NUTS3 data"]["B2"] = "DEZZ9"
+        self.assertIn("NUTS3 data row 2: code DEZZ9", self.broken(change))
 
     def test_duplicate_code_unknown_state_and_bad_number(self):
         def change(book):
-            sheet = book["NUTS data"]
+            sheet = book["NUTS3 data"]
             sheet["B3"] = sheet["B2"].value
             sheet["F4"] = 999
             sheet["D5"] = "n/a"
         errors = self.broken(change)
-        self.assertIn("already appears in NUTS data row 2", errors)
+        self.assertIn("already appears in NUTS3 data row 2", errors)
         self.assertIn("points to state '999'", errors)
         self.assertIn("POPULATION", errors)
 
     def test_code_covered_twice(self):
         def change(book):
-            book["NUTS data"].append(["Netherlands", "NL131", "Noord-Drenthe", 190000, 900, 9])
+            book["NUTS3 data"].append(["Netherlands", "NL13", "Drenthe", 190000, 900, 9])
         self.assertIn("already covers", self.broken(change))
 
     def test_new_capital_needs_coordinates(self):
@@ -98,56 +99,86 @@ class Pipeline(unittest.TestCase):
             book["summary"]["F2"] = "Bonn"
         self.assertIn("add the capital Bonn", self.broken(change))
 
-    def test_country_moves_to_its_own_tab_and_file(self):
-        """Ireland from a separate file whose borders differ slightly, as a national source would."""
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            shutil.copytree(ROOT / "data", root / "data")
-            config = json.loads((ROOT / "settings.json").read_text(encoding="utf-8"))
-            book = openpyxl.load_workbook(root / config["workbook"])
-            old, new = book["NUTS data"], book.create_sheet("Ireland")
-            new.append([c.value for c in old[1]])
-            for n in range(old.max_row, 1, -1):
-                if old.cell(n, 1).value == "Ireland":
-                    row = [c.value for c in old[n]]
-                    new.append([row[0], row[1].replace("IE0", "County "), *row[2:]])
-                    old.delete_rows(n)
-            book.save(root / config["workbook"])
-            shapes, _ = geo.read_shapes(ROOT / config["sources"][0]["boundaries"], "NUTS_ID")
-            features = [{"type": "Feature", "properties": {"CODE": s.replace("IE0", "County ")},
-                         "geometry": {"type": "MultiPolygon", "coordinates": [
-                             [[(x + .003, y - .002) for x, y in ring + ring[:1]] for ring in poly] for poly in polys]}}
-                        for s, polys in shapes.items() if s.startswith("IE")]
-            (root / "data/ireland.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": features}))
-            config["sources"].append({"sheet": "Ireland", "boundaries": "data/ireland.geojson", "id_property": "CODE",
-                                      "country_code": "IE", "match": "exact"})
-            (root / "settings.json").write_text(json.dumps(config), encoding="utf-8")
-            data, _, report = build.build(root)
-        self.assertEqual(data["meta"]["districts"], self.data["meta"]["districts"])
-        self.assertFalse([line for line in report if "no state" in line])
-        self.assertIn("County 61", [d["id"] for d in data["objects"]["districts"]["geometries"]])
-
     def test_missing_district_is_reported(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             shutil.copytree(ROOT / "data", root / "data")
             shutil.copy(ROOT / "settings.json", root)
-            book = openpyxl.load_workbook(root / "data/Lands_of_Europe.xlsx")
-            code = book["NUTS data"]["B2"].value
-            book["NUTS data"].delete_rows(2)
+            book = openpyxl.load_workbook(root / "data/Lands_of_Europe.xlsx", data_only=True)
+            code = book["NUTS3 data"]["B2"].value
+            book["NUTS3 data"].delete_rows(2)
             book.save(root / "data/Lands_of_Europe.xlsx")
             _, _, report = build.build(root)
         self.assertTrue(any(line.startswith(f"- {code} is in no state") for line in report))
 
     def test_country_left_in_two_tabs(self):
         def change(book):
-            tab = book.create_sheet("Ireland")
-            tab.append(["COUNTRY", "NUTS", "DISTRICT", "POPULATION", "AREA", "LAND"])
-            tab.append(["Ireland", "IE-D", "Dublin", 1500000, 922, 138])
+            book["NUTS3 data"].append(["Kosovo", "XK001", "Ferizaj", 180000, 1030, 177])
+        errors = self.broken(change)
+        self.assertIn("Kosovo is already in tab 'NUTS3 data'", errors)
+        self.assertIn("already covers", errors)
 
-        def settings(config):
-            config["sources"].append({**config["sources"][0], "sheet": "Ireland", "match": "exact"})
-        self.assertIn("Ireland is already in tab 'NUTS data'", self.broken(change, settings))
+    # ---- regions cut along national lines, and countries outside NUTS ----
+
+    def measured(self):
+        arcs = [[geo.project(p) for p in geo._decode(a, self.data["transform"])] for a in self.data["arcs"]]
+        return {d["id"]: geo.area_km2([[geo._join(r, arcs)[:-1] for r in p] for p in d["arcs"]])
+                for d in self.data["objects"]["districts"]["geometries"]}
+
+    def test_units_fill_their_region(self):
+        nuts, _ = geo.read_shapes(ROOT / "data/nuts3_2024_1m.topojson", "NUTS_ID")
+        size = self.measured()
+        parents = {k.split("-")[0] for k in size if "-" in k}
+        self.assertEqual(len(parents), 16)
+        for parent in parents:
+            whole = geo.area_km2([[[geo.project(p) for p in r] for r in poly] for poly in nuts[parent]])
+            units = [v for k, v in size.items() if k.startswith(parent + "-")]
+            self.assertTrue(all(v > 1 for v in units), parent)
+            self.assertAlmostEqual(sum(units), whole, delta=whole * .002, msg=parent)
+
+    def test_no_stray_lines_inside_cut_regions(self):
+        """Every border inside a cut region has a district on both sides: no slivers, no gaps."""
+        nuts, _ = geo.read_shapes(ROOT / "data/nuts3_2024_1m.topojson", "NUTS_ID")
+        parents = {d["id"].split("-")[0] for d in self.data["objects"]["districts"]["geometries"] if "-" in d["id"]}
+        arcs = [geo._decode(a, self.data["transform"]) for a in self.data["arcs"]]
+        edges = next(b for b in self.data["objects"]["borders"]["geometries"] if b["id"] == "edge")["arcs"]
+        stray = []
+        for (i,) in edges:
+            for a, b in zip(arcs[i], arcs[i][1:]):
+                mx, my, dx, dy = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, b[0] - a[0], b[1] - a[1]
+                n = max(abs(dx), abs(dy)) or 1
+                off = (-dy / n * .0005, dx / n * .0005)  # about 40 m to each side
+                for parent in parents:
+                    if all(geo.inside((mx + s * off[0], my + s * off[1]), nuts[parent]) for s in (1, -1)):
+                        stray.append((parent, a, b))
+        self.assertEqual(stray, [])
+
+    def test_small_countries_fill_their_gaps(self):
+        size = self.measured()
+        self.assertAlmostEqual(size["VA"], .44, delta=.1)
+        self.assertAlmostEqual(size["SM"], 61, delta=3)
+        self.assertAlmostEqual(size["AD"], 468, delta=10)
+        self.assertGreater(size["XK"], 10000)  # Kosovo comes from the NUTS file
+
+    def test_region_marked_for_cutting_needs_units(self):
+        def change(book):
+            book["NUTS3 data"]["F2"] = "parsed"
+        self.assertIn("but no row of the sub-NUTS tab divides it", self.broken(change))
+
+    def test_unit_of_a_region_not_marked_for_cutting(self):
+        def change(book):
+            sheet = book["sub-NUTS data"]
+            sheet.append(["Germany", "DEA2D", "Kreis", "5334", "Aachen", 250000, 160, 1])
+        self.assertIn("DEA2D is not marked 'parsed'", self.broken(change))
+
+    def test_unknown_unit_is_named(self):
+        def change(book):
+            sheet = book["sub-NUTS data"]
+            for row in sheet.iter_rows(min_row=2):
+                if row[0].value == "Slovakia":
+                    row[3].value = 999
+                    break
+        self.assertIn("unit 999", self.broken(change))
 
 
 if __name__ == "__main__":
