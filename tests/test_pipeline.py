@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
 import build  # noqa: E402
 import geometry as geo  # noqa: E402
+import workbook  # noqa: E402
 
 
 class Pipeline(unittest.TestCase):
@@ -125,21 +126,27 @@ class Pipeline(unittest.TestCase):
         return {d["id"]: geo.area_km2([[geo._join(r, arcs)[:-1] for r in p] for p in d["arcs"]])
                 for d in self.data["objects"]["districts"]["geometries"]}
 
-    def test_units_fill_their_region(self):
+    def divided(self):
+        """What the workbook cuts into units, with the NUTS outline of each (none for Bosnia)."""
         nuts, _ = geo.read_shapes(ROOT / "data/nuts3_2024_1m.topojson", "NUTS_ID")
+        settings = json.loads((ROOT / "settings.json").read_text(encoding="utf-8"))
+        _, _, divided, _ = workbook.read(ROOT / "data/Lands_of_Europe.xlsx", settings["sources"])
+        return {code: [p for k, v in nuts.items() if k.startswith(code) for p in v] for code in divided}
+
+    def test_units_fill_their_region(self):
         size = self.measured()
-        parents = {k.split("-")[0] for k in size if "-" in k}
-        self.assertEqual(len(parents), 16)
-        for parent in parents:
-            whole = geo.area_km2([[[geo.project(p) for p in r] for r in poly] for poly in nuts[parent]])
+        for parent, outline in self.divided().items():
             units = [v for k, v in size.items() if k.startswith(parent + "-")]
-            self.assertTrue(all(v > 1 for v in units), parent)
-            self.assertAlmostEqual(sum(units), whole, delta=whole * .002, msg=parent)
+            self.assertTrue(units and all(v > 1 for v in units), parent)
+            if outline:
+                whole = geo.area_km2([[[geo.project(p) for p in r] for r in poly] for poly in outline])
+                self.assertAlmostEqual(sum(units), whole, delta=whole * .002, msg=parent)
+            else:  # Bosnia and Herzegovina, fitted between its NUTS neighbours: 51,197 km², and a little sea at Neum
+                self.assertAlmostEqual(sum(units), 51197, delta=51197 * .01, msg=parent)
 
     def test_no_stray_lines_inside_cut_regions(self):
         """Every border inside a cut region has a district on both sides: no slivers, no gaps."""
-        nuts, _ = geo.read_shapes(ROOT / "data/nuts3_2024_1m.topojson", "NUTS_ID")
-        parents = {d["id"].split("-")[0] for d in self.data["objects"]["districts"]["geometries"] if "-" in d["id"]}
+        outlines = {k: v for k, v in self.divided().items() if v}
         arcs = [geo._decode(a, self.data["transform"]) for a in self.data["arcs"]]
         edges = next(b for b in self.data["objects"]["borders"]["geometries"] if b["id"] == "edge")["arcs"]
         stray = []
@@ -148,10 +155,19 @@ class Pipeline(unittest.TestCase):
                 mx, my, dx, dy = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, b[0] - a[0], b[1] - a[1]
                 n = max(abs(dx), abs(dy)) or 1
                 off = (-dy / n * .0005, dx / n * .0005)  # about 40 m to each side
-                for parent in parents:
-                    if all(geo.inside((mx + s * off[0], my + s * off[1]), nuts[parent]) for s in (1, -1)):
+                for parent, outline in outlines.items():
+                    if all(geo.inside((mx + s * off[0], my + s * off[1]), outline) for s in (1, -1)):
                         stray.append((parent, a, b))
         self.assertEqual(stray, [])
+
+    def test_unit_named_wrongly(self):
+        def change(book):
+            sheet = book["non-NUTS data"]
+            for row in sheet.iter_rows(min_row=2):
+                if row[1].value == "ME":
+                    row[3].value = "Nowhere"
+                    break
+        self.assertIn("no unit(s) called Nowhere", self.broken(change))
 
     def test_small_countries_fill_their_gaps(self):
         size = self.measured()

@@ -19,8 +19,18 @@
       "sheet": "non-NUTS data",
       "kind": "country",
       "code_column": "ISO",
+      "name_column": "NAME",
+      "level_column": "LEVEL",
+      "whole": "entire country",
       "boundaries": "data/national/small_countries.topojson",
-      "fit_km": {"AD": 3, "SM": 3, "VA": 1, "MC": 1.5, "GI": 3}
+      "fit_km": {"AD": 3, "SM": 3, "VA": 1, "MC": 1.5, "GI": 3, "BA": 3},
+      "countries": {
+        "BA": {"boundaries": "data/national/ba_units.topojson", "match": "name",
+               "aliases": {"Kanton Posavski": "K02", "Brčko District": "BA142"}},
+        "ME": {"boundaries": "data/national/me_opstine.topojson", "match": "name"},
+        "MK": {"boundaries": "data/national/mk_opstini.topojson", "match": "name",
+               "aliases": {"Gjorče Petrov": "MK05", "Mavrovo and Rostuša": "MK55", "Debarca": "MK30"}}
+      }
     },
     {
       "sheet": "sub-NUTS data",
@@ -50,11 +60,10 @@
   "left_out": ["FRY10", "FRY20", "FRY30", "FRY40", "FRY50", "NO0B1", "NO0B2"],
 
   "notes": {
-    "63": "Incomplete. So far this is only Blagoevgrad in Bulgaria; the rest, with Skopje, comes when North Macedonia is added.",
     "137": "Incomplete. So far this is only the part in Ireland; Belfast and the rest come when the United Kingdom is added.",
     "77": "The north of the island is not yet included. The dividing line is approximate."
   },
 
   "opening_view": [-10.5, 34.6, 44.9, 70.2],
-  "credit": "© EuroGeographics for the administrative boundaries. Source: Eurostat/GISCO, NUTS 2024 and countries 2024. Local units: ČÚZK (Czechia), ÚGKK SR (Slovakia), © OpenStreetMap contributors via integralvision/geo-data-hungary (Hungary), Statistik Austria and Flooh Perlot, CC BY 4.0 (Austria), © swisstopo (Switzerland), Petros Dhespollari (Greece)"
+  "credit": "© EuroGeographics for the administrative boundaries. Source: Eurostat/GISCO, NUTS 2024 and countries 2024. Local units: ČÚZK (Czechia), ÚGKK SR (Slovakia), © OpenStreetMap contributors via integralvision/geo-data-hungary (Hungary), Statistik Austria and Flooh Perlot, CC BY 4.0 (Austria), © swisstopo (Switzerland), Petros Dhespollari (Greece), geoBoundaries (Bosnia and Herzegovina, North Macedonia), simplemaps CC BY 4.0 (Montenegro) and © OpenStreetMap contributors (Zeta, Stanari), via vvnikola3/popisna-mapa-cg"
 }

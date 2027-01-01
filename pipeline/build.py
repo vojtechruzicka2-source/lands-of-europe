@@ -33,7 +33,7 @@ def build(root=ROOT):
     """Return (states layer as a TopoJSON dict, colours by state ID, report lines)."""
     settings = json.loads((root / "settings.json").read_text(encoding="utf-8"))
     sources = settings["sources"]
-    states, districts, parsed, errors = workbook.read(root / settings["workbook"], sources)
+    states, districts, divided, errors = workbook.read(root / settings["workbook"], sources)
     notes = []
 
     # 1. Match every row of the workbook to its shapes.
@@ -61,9 +61,9 @@ def build(root=ROOT):
             file["used"][s] = code
             file["served"].add(file["country"][s])
 
-    for code, p in parsed.items():
+    for code, p in divided.items():  # a divided country uses its NUTS outline where it has one (Montenegro)
         found = [s for s in nuts["shapes"] if s.startswith(code)]
-        if not found:
+        if p["kind"] == "nuts" and not found:
             errors.append(f"{p['where']}: code {code} ({p['name']}) is not in {nuts_source['boundaries']}.")
         take(nuts, code, found, p["where"])
     for code, d in districts.items():
@@ -97,7 +97,7 @@ def build(root=ROOT):
         nuts["served"].add(code)
         made.add(code)
 
-    for parent, p in parsed.items():
+    for parent, p in divided.items():
         if errors:
             break
         source = sources[districts[p["units"][0]]["source"]]
@@ -109,17 +109,19 @@ def build(root=ROOT):
         by_name = defaultdict(list)
         for s, pr in file["props"].items():
             by_name[pr["name"].lower()].append(s)
-        units = []
+        units, aliases = [], conf.get("aliases", {})
         for code in p["units"]:
             d = districts[code]
-            if conf.get("match") == "name":
-                found = by_name.get(d["name"].lower(), [])
+            alias = next((aliases[v] for v in (d["name"], d["local"], workbook.base_name(d["name"])) if v in aliases), None)
+            if alias is None and conf.get("match") == "name":
+                found = by_name.get(d["name"].lower()) or by_name.get(workbook.base_name(d["name"]).lower(), [])
                 if len(found) != 1:
-                    errors.append(f"{d['where']}: {len(found) or 'no'} unit(s) called {d['name']} in {conf['boundaries']}.")
+                    errors.append(f"{d['where']}: {len(found) or 'no'} unit(s) called {d['name']} in {conf['boundaries']}. "
+                                  "Add the name under aliases in settings.json if the file spells it differently.")
                     continue
                 key = found[0]
             else:
-                key = conf.get("aliases", {}).get(d["local"], d["local"])
+                key = alias if alias is not None else d["local"]
                 if key not in file["shapes"]:
                     errors.append(f"{d['where']}: unit {d['local']} ({d['name']}) is not in {conf['boundaries']}.")
                     continue
@@ -127,6 +129,12 @@ def build(root=ROOT):
         if len(units) != len(p["units"]):
             continue
         region = [poly for s in nuts["shapes"] if s.startswith(parent) for poly in pieces_mod.to_grid(nuts["shapes"][s])]
+        if not region:  # a country outside NUTS (Bosnia): its units together, fitted into the gap between NUTS regions
+            whole, km = [poly for u in units for poly in u], source.get("fit_km", {}).get(parent, 0)
+            land = [poly for s in near_shapes(nuts["shapes"], [whole], pieces_mod.steps(km, whole) + 10)
+                    for poly in pieces_mod.to_grid(nuts["shapes"][s])]
+            region = pieces_mod.fit(whole, land, km)
+            nuts["served"].add(parent)
         cut, _ = pieces_mod.split(region, units)
         pieces_mod.tidy(region, cut)
         for code, polys in zip(p["units"], cut):

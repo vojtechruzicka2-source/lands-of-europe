@@ -20,6 +20,13 @@ ch-bezirk swissBOUNDARIES3D_1_1_TLM_BEZIRKSGEBIET.shp, 2014        Swiss distric
 gr-unit   greecePrefecturesUnits.geojson                             Greek regional units
           (github.com/peterdsp/greece-prefectures-and-units)
 countries CNTR_RG_10M_2024_4326.geojson (Eurostat GISCO)             small countries outside NUTS
+ba        geo-2013.json teritorije.json stanari.geojson              Bosnia and Herzegovina: the ten FBiH cantons,
+          (github.com/vvnikola3/popisna-mapa-cg, public/data/ba;     the RS municipalities and Brčko, from geoBoundaries
+          data/osm/stanari.geojson: OSM relation 11507203)                    (2013); Stanari (2014) cut out of Doboj from OSM
+me        geo-2023.json (popisna-mapa-cg, public/data/me)            Montenegro's 25 municipalities: simplemaps, Zeta
+                                                                     from OSM
+mk        geo-2021.json (popisna-mapa-cg, public/data/mk)            North Macedonia's 80 municipalities: geoBoundaries,
+                                                                     Kičevo as merged in 2013
 """
 import json
 import math
@@ -62,6 +69,10 @@ def read(kind, sources):
     if kind == "countries":
         return [feature(f["properties"]["CNTR_ID"], f["properties"]["NAME_ENGL"], f["geometry"])
                 for f in geojson_features(sources[0]) if f["properties"]["CNTR_ID"] in SMALL_COUNTRIES]
+    if kind in ("me", "mk"):
+        return [feature(f["properties"]["id"], f["properties"]["name"], f["geometry"]) for f in geojson_features(sources[0])]
+    if kind == "ba":
+        return bosnia(*sources)
     if kind == "ch-bezirk":
         out = []
         for record, rings in shapefile(sources[0]):
@@ -72,6 +83,34 @@ def read(kind, sources):
             out.append(feature(number, name, {"type": "MultiPolygon", "coordinates": polys}))
         return out
     sys.exit(f"Unknown kind {kind}")
+
+
+def bosnia(municipalities, registry, stanari):
+    """FBiH municipalities merge into their cantons (packing joins features with one code); RS municipalities and
+    Brčko stay as they are. Stanari, split from Doboj in 2014, is cut out of the 2013 Doboj."""
+    import clip
+    import pieces
+    places = json.loads(Path(registry).read_text(encoding="utf-8"))
+    cantons = {o["id"]: o["naziv"] for o in places["okruzi"] if o.get("entitet") == "FBIH"}
+    home = {o["id"]: o["okrug"] for o in places["opstine"] if o.get("osnovana") == 1995}
+    out, doboj = [], None
+    for f in geojson_features(municipalities):
+        code, name = f["properties"]["id"], f["properties"]["name"]
+        area = home[code]
+        if area in cantons:
+            out.append(feature(area, cantons[area], f["geometry"]))
+        else:  # RS and Brčko; "Kupres (RS)" and "Trnovo (RS)" are plain names once the FBiH ones are in cantons
+            out.append(feature(code, name.replace(" (RS)", ""), f["geometry"]))
+            if name == "Doboj":
+                doboj = out[-1]
+    grid = lambda g: pieces.to_grid(g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]])
+    degrees = lambda polys: {"type": "MultiPolygon", "coordinates": [[[[x / pieces.SCALE, y / pieces.SCALE] for x, y in r]
+                                                                      for r in p] for p in polys]}
+    cut = geojson_features(stanari)[0]["geometry"]
+    inside = clip.one("intersect", grid(cut), grid(doboj["geometry"]))
+    doboj["geometry"] = degrees(clip.one("difference", grid(doboj["geometry"]), inside))
+    out.append(feature("BA-STANARI", "Stanari", degrees(inside)))
+    return out
 
 
 def lv03(point):
@@ -134,9 +173,36 @@ def shapefile(path):
         n += 1
 
 
+def without_overlaps(features):
+    """Where two units of a source overlap, the later one loses the shared part (packing needs clean borders)."""
+    import clip
+    import geometry as geo
+    import pieces
+    shapes = {}
+    for f in features:
+        g = f["geometry"]
+        shapes.setdefault(f["properties"]["code"], []).extend(
+            pieces.to_grid(g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]]))
+    merged = {k for k in shapes if sum(f["properties"]["code"] == k for f in features) > 1}
+    for k in merged:  # several features with one code, such as the municipalities of a canton: one shape
+        shapes[k] = clip.one("union", shapes[k])
+    found = geo.Topology({k: [[[(x / pieces.SCALE, y / pieces.SCALE) for x, y in r] for r in p] for p in v]
+                          for k, v in shapes.items()}, lambda k: k).overlaps
+    for first, second in sorted(set(found)):
+        if first == second:
+            continue
+        shapes[second] = clip.one("difference", shapes[second], shapes[first])
+        print(f"{second} overlapped {first}; the overlap stays with {first}.")
+    if not found and not merged:
+        return features
+    names = {f["properties"]["code"]: f["properties"]["name"] for f in features}
+    return [feature(k, names[k], {"type": "MultiPolygon", "coordinates": [[[[x / pieces.SCALE, y / pieces.SCALE]
+            for x, y in r] for r in p] for p in v]}) for k, v in shapes.items()]
+
+
 def main():
     kind, sources, target = sys.argv[1], sys.argv[2:-1], sys.argv[-1]
-    features = read(kind, sources)
+    features = without_overlaps(read(kind, sources))
     with tempfile.TemporaryDirectory() as folder:
         temp = Path(folder) / "in.geojson"
         temp.write_text(json.dumps({"type": "FeatureCollection", "features": features}), encoding="utf-8")
