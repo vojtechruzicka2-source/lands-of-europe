@@ -53,6 +53,7 @@ def build(root=ROOT):
     nuts = load(nuts_source["boundaries"], nuts_source["id_property"], nuts_source["country_property"])
     pieces, owner, made = {}, {}, set()  # made: shapes cut or fitted here, to be stitched to their neighbours
     regions = {}  # on the grid: the regions that were cut up or filled, to check for gaps afterwards
+    widened = set()  # whole countries widened into the sea (Monaco, the Isle of Man): their area is not measured
 
     def take(file, code, found, where):
         for s in found:
@@ -94,6 +95,8 @@ def build(root=ROOT):
             continue
         pieces[code], owner[code] = fitted, code
         regions[code] = pieces_mod.to_grid(fitted)
+        if km:
+            widened.add(code)
         nuts["served"].add(code)
         made.add(code)
 
@@ -224,6 +227,8 @@ def build(root=ROOT):
                 notes.append(f"{s['name']}: {districts[code]['name']} ({code}) is separate from the rest and borders "
                              f"{' and '.join(sorted(states[o]['name'] for o in beside))}.")
     for code, d in districts.items():
+        if code in widened:
+            continue
         measured = geo.area_km2(outline(merged_districts[code]))
         if abs(measured - d["area"]) > 400 and not .75 < measured / d["area"] < 1.33:
             notes.append(f"{d['where']}: {d['name']} has {d['area']:,.0f} km² in the sheet, "
@@ -301,11 +306,11 @@ def _colour(states, neighbours, path, notes):
     return result
 
 
-def pack(source, target, id_property, keep=()):
+def pack(source, target, id_property, keep=(), islet=PACK_ISLET):
     """Shrink a downloaded GeoJSON file: shared borders stored once, tiny wiggles and islets removed."""
     shapes, props = geo.read_shapes(source, id_property)
     topo = geo.Topology(shapes, lambda s: s)
-    topo.simplify(PACK_METRES, PACK_ISLET)
+    topo.simplify(PACK_METRES, islet)
     items = [{"type": "MultiPolygon", "arcs": polys, "properties": {k: props[s][k] for k in (id_property, *keep)}}
              for s, polys in topo.polygons().items()]
     data = {"type": "Topology", "transform": {"scale": [CELL, CELL], "translate": [0, 0]},

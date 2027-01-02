@@ -19,7 +19,7 @@ ch-bezirk swissBOUNDARIES3D_1_1_TLM_BEZIRKSGEBIET.shp, 2014        Swiss distric
           (github.com/greenore/swiss-maps, src/swissBOUNDARIES3D)
 gr-unit   greecePrefecturesUnits.geojson                             Greek regional units
           (github.com/peterdsp/greece-prefectures-and-units)
-countries CNTR_RG_10M_2024_4326.geojson (Eurostat GISCO)             small countries outside NUTS
+countries CNTR_RG_10M_2024_4326.geojson (Eurostat GISCO)             small countries outside NUTS (no islet dropped)
 ba        geo-2013.json teritorije.json stanari.geojson              Bosnia and Herzegovina: the ten FBiH cantons,
           (github.com/vvnikola3/popisna-mapa-cg, public/data/ba;     the RS municipalities and Brčko, from geoBoundaries
           data/osm/stanari.geojson: OSM relation 11507203)                    (2013); Stanari (2014) cut out of Doboj from OSM
@@ -27,6 +27,8 @@ me        geo-2023.json (popisna-mapa-cg, public/data/me)            Montenegro'
                                                                      from OSM
 mk        geo-2021.json (popisna-mapa-cg, public/data/mk)            North Macedonia's 80 municipalities: geoBoundaries,
                                                                      Kičevo as merged in 2013
+rs        geo-2022.json teritorije.json (popisna-mapa-cg,            Serbia's municipalities: geoBoundaries and OSM; a
+          public/data/rs)                                            city made of several, as "Grad Užice"
 """
 import json
 import math
@@ -41,7 +43,7 @@ import build
 # old names. Today's BFS numbers, by the 2014 name.
 GRAUBUENDEN = {"Albula": 1841, "Bernina": 1842, "Inn": 1843, "Imboden": 1844, "Landquart": 1845, "Maloja": 1846,
                "Moesa": 1847, "Plessur": 1848, "Prättigau/Davos": 1849, "Surselva": 1850, "Hinterrhein": 1851}
-SMALL_COUNTRIES = ["MC", "GI", "AD", "SM", "VA", "FO"]
+SMALL_COUNTRIES = ["MC", "GI", "AD", "SM", "VA", "FO", "IM", "JE", "GG"]
 
 
 def feature(code, name, geometry):
@@ -73,6 +75,8 @@ def read(kind, sources):
         return [feature(f["properties"]["id"], f["properties"]["name"], f["geometry"]) for f in geojson_features(sources[0])]
     if kind == "ba":
         return bosnia(*sources)
+    if kind == "rs":
+        return serbia(*sources)
     if kind == "ch-bezirk":
         out = []
         for record, rings in shapefile(sources[0]):
@@ -110,6 +114,22 @@ def bosnia(municipalities, registry, stanari):
     inside = clip.one("intersect", grid(cut), grid(doboj["geometry"]))
     doboj["geometry"] = degrees(clip.one("difference", grid(doboj["geometry"]), inside))
     out.append(feature("BA-STANARI", "Stanari", degrees(inside)))
+    return out
+
+
+def serbia(municipalities, registry):
+    """A city of several municipalities (Novi Sad, Užice, Niš ...) is one unit, "Grad <city>"; the rest as they are.
+    Packing joins features with one code."""
+    places = json.loads(Path(registry).read_text(encoding="utf-8"))["opstine"]
+    city = {o["id"]: o.get("grad") for o in places}
+    size = {}
+    for c in city.values():
+        size[c] = size.get(c, 0) + 1
+    out = []
+    for f in geojson_features(municipalities):
+        code, name = f["properties"]["id"], f["properties"]["name"]
+        c = city.get(code)
+        out.append(feature(f"grad-{c}", f"Grad {c}", f["geometry"]) if c and size[c] > 1 else feature(code, name, f["geometry"]))
     return out
 
 
@@ -206,7 +226,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         temp = Path(folder) / "in.geojson"
         temp.write_text(json.dumps({"type": "FeatureCollection", "features": features}), encoding="utf-8")
-        build.pack(temp, target, "code", ["name"])
+        build.pack(temp, target, "code", ["name"], islet=0 if kind == "countries" else build.PACK_ISLET)
 
 
 if __name__ == "__main__":

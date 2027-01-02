@@ -21,15 +21,44 @@
       "code_column": "ISO",
       "name_column": "NAME",
       "level_column": "LEVEL",
-      "whole": "entire country",
+      "whole": ["entire country", "entire crown dependency"],
       "boundaries": "data/national/small_countries.topojson",
-      "fit_km": {"AD": 3, "SM": 3, "VA": 1, "MC": 1.5, "GI": 3, "BA": 3},
+      "fit_km": {"AD": 3, "SM": 3, "VA": 1, "MC": 1.5, "GI": 3, "BA": 3, "IM": 4, "JE": 2.5, "GG": 2.5},
       "countries": {
         "BA": {"boundaries": "data/national/ba_units.topojson", "match": "name",
                "aliases": {"Kanton Posavski": "K02", "Brčko District": "BA142"}},
         "ME": {"boundaries": "data/national/me_opstine.topojson", "match": "name"},
         "MK": {"boundaries": "data/national/mk_opstini.topojson", "match": "name",
-               "aliases": {"Gjorče Petrov": "MK05", "Mavrovo and Rostuša": "MK55", "Debarca": "MK30"}}
+               "aliases": {"Gjorče Petrov": "MK05", "Mavrovo and Rostuša": "MK55", "Debarca": "MK30"}},
+        "RS": {"boundaries": "data/national/rs_opstine.topojson", "match": "name",
+               "aliases": {"Grad Novi Sad": "80284"},
+               "nuts": {
+                 "Belgrade": "RS110",
+                 "Bor District": "RS221",
+                 "Braničevo District": "RS222",
+                 "Central Banat District": "RS126",
+                 "Jablanica District": "RS224",
+                 "Kolubara District": "RS212",
+                 "Mačva District": "RS213",
+                 "Moravica District": "RS214",
+                 "Nišava District": "RS225",
+                 "North Bačka District": "RS125",
+                 "North Banat District": "RS124",
+                 "Pčinja District": "RS228",
+                 "Pirot District": "RS226",
+                 "Podunavlje District": "RS227",
+                 "Pomoravlje District": "RS215",
+                 "Rasina District": "RS216",
+                 "Raška District": "RS217",
+                 "South Bačka District": "RS123",
+                 "South Banat District": "RS122",
+                 "Srem District": "RS127",
+                 "Šumadija District": "RS218",
+                 "Toplica District": "RS229",
+                 "West Bačka District": "RS121",
+                 "Zaječar District": "RS223",
+                 "Zlatibor District": "RS211"
+               }}
       }
     },
     {
@@ -65,5 +94,5 @@
   },
 
   "opening_view": [-10.5, 34.6, 44.9, 70.2],
-  "credit": "© EuroGeographics for the administrative boundaries. Source: Eurostat/GISCO, NUTS 2024 and countries 2024. Local units: ČÚZK (Czechia), ÚGKK SR (Slovakia), © OpenStreetMap contributors via integralvision/geo-data-hungary (Hungary), Statistik Austria and Flooh Perlot, CC BY 4.0 (Austria), © swisstopo (Switzerland), Petros Dhespollari (Greece), geoBoundaries (Bosnia and Herzegovina, North Macedonia), simplemaps CC BY 4.0 (Montenegro) and © OpenStreetMap contributors (Zeta, Stanari), via vvnikola3/popisna-mapa-cg"
+  "credit": "© EuroGeographics for the administrative boundaries. Source: Eurostat/GISCO, NUTS 2024 and countries 2024. Local units: ČÚZK (Czechia), ÚGKK SR (Slovakia), © OpenStreetMap contributors via integralvision/geo-data-hungary (Hungary), Statistik Austria and Flooh Perlot, CC BY 4.0 (Austria), © swisstopo (Switzerland), Petros Dhespollari (Greece), geoBoundaries (Bosnia and Herzegovina, North Macedonia, Serbia), simplemaps CC BY 4.0 (Montenegro) and © OpenStreetMap contributors (Serbia, Zeta, Stanari), via vvnikola3/popisna-mapa-cg"
 }

@@ -5,8 +5,11 @@ The tabs of districts are described in settings.json under "sources". Three kind
            A row whose LAND is the split marker ("parsed") is divided further in a tab of kind "split".
   country  one row per country outside NUTS, matched by its ISO code. A country can instead be divided into
            units (a LEVEL other than "entire country"); those rows are matched to a boundary file by name.
+           Where settings.json maps a country's unit names to NUTS codes (Serbia's districts), those rows are NUTS
+           regions, and rows whose LEVEL is "Municipality of <unit>" divide a unit marked "parsed".
   split    one row per local unit of a divided NUTS region: the NUTS code, the unit's local code and its state.
 """
+import re
 from collections import Counter
 
 import openpyxl
@@ -90,12 +93,26 @@ def read(path, sources):
                 errors.append(f"{where}: the code is empty.")
                 continue
             name = r[name_column] or code_text(r[code_column])
-            whole = source.get("whole", "entire country")
-            unit = kind == "split" or (kind == "country" and level_column and str(r[level_column]).lower() != whole)
+            whole = source.get("whole", ["entire country"])
+            whole = [whole] if isinstance(whole, str) else whole
+            level = str(r[level_column]).strip() if level_column else ""
+            conf = source.get("countries", {}).get(code_text(r[code_column]), {}) if kind == "country" else {}
+            row_kind, unit = kind, kind == "split" or bool(level_column and level.lower() not in whole)
             if kind == "split":
                 parent = code_text(r[parent_column])
                 local = code_text(r[code_column], source.get("countries", {}).get(parent[:2], {}).get("digits", 0))
                 code = f"{parent}-{local}"
+            elif conf.get("nuts"):  # units that are NUTS regions known by name (Serbia's districts), or parts of one
+                within = re.match(conf.get("within", "(?i)^municipality of (.+)$"), level)
+                key = within.group(1).strip() if within else base_name(name)
+                if key not in conf["nuts"]:
+                    errors.append(f"{where}: {key} has no NUTS code under {code_text(r[code_column])} in settings.json.")
+                    continue
+                if within:
+                    parent, local = conf["nuts"][key], base_name(name)
+                    code = f"{parent}-{local}"
+                else:
+                    parent, local, code, row_kind, unit = None, None, conf["nuts"][key], "nuts", False
             elif unit:  # a unit of a country outside NUTS: known by its name only
                 parent, local = code_text(r[code_column]), base_name(name)
                 code = f"{parent}-{local}"
@@ -103,7 +120,7 @@ def read(path, sources):
                                             "area": None, "where": where, "units": [], "kind": "country"})
             else:
                 parent, local, code = None, None, code_text(r[code_column])
-                if name.lower() == whole:
+                if name.lower() in whole:
                     name = r["COUNTRY"] or code
             if code in districts or (code in divided and not unit):
                 first = districts[code]["where"] if code in districts else divided[code]["where"]
@@ -113,7 +130,7 @@ def read(path, sources):
                 if not isinstance(r[column], (int, float)) or r[column] < 0 or (column == "POPULATION" and not r[column]):
                     errors.append(f"{where}: {column} of {code} is '{r[column]}', not a positive number.")
                     r[column] = 0
-            if kind == "nuts" and source.get("split_marker") and str(r["LAND"]).lower() == source["split_marker"].lower():
+            if row_kind == "nuts" and str(r["LAND"]).lower() == _marker(sources).lower():
                 divided[code] = {"name": name, "country": r["COUNTRY"], "population": r["POPULATION"],
                                  "area": r["AREA"], "where": where, "units": [], "kind": "nuts"}
                 continue
@@ -129,7 +146,7 @@ def read(path, sources):
             state["districts"].append(code)
             districts[code] = {"name": name, "country": r["COUNTRY"], "state": int(r["LAND"]),
                                "population": r["POPULATION"], "area": r["AREA"], "source": number,
-                               "kind": "split" if unit else kind, "parent": parent, "local": local, "where": where}
+                               "kind": "split" if unit else row_kind, "parent": parent, "local": local, "where": where}
 
     for code, d in districts.items():  # every unit belongs to a divided NUTS region or country
         if d["kind"] != "split":
@@ -142,7 +159,7 @@ def read(path, sources):
     for code, p in divided.items():
         if not p["units"]:
             errors.append(f"{p['where']}: {code} ({p['name']}) is marked '{_marker(sources)}', "
-                          "but no row of the sub-NUTS tab divides it.")
+                          "but no row of the sub-NUTS tab (or of its country in non-NUTS data) divides it.")
         if p["kind"] == "country" and code in districts:
             errors.append(f"{p['where']}: {p['name']} is given both whole and by units.")
     for key, state in states.items():

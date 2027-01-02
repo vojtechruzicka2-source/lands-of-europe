@@ -83,8 +83,12 @@ municipalities, like a divided region. Bosnia and Herzegovina is not in the NUTS
 into the gap its NUTS neighbours leave (`fit_km`), then cut the same way.
 
 **Small countries.** Kosovo is in the NUTS file and is used from there. Andorra, San Marino and the Vatican fill the hole
-the NUTS map leaves for them exactly. Monaco and Gibraltar are widened into the sea, where the map's water covers the
-extra. The Faroe Islands use the Eurostat 1:10M country outline. The widening for each is `fit_km` in `settings.json`.
+the NUTS map leaves for them exactly. Monaco, Gibraltar, the Isle of Man, Jersey and Guernsey are widened into the sea,
+where the map's water covers the extra and draws the real coast; their area is not checked against the sheet. The Faroe
+Islands use the Eurostat 1:10M country outline. The widening for each is `fit_km` in `settings.json`.
+
+**Serbia.** Its districts are Serbia's NUTS 3 regions: `nuts` under `RS` in `settings.json` gives the code for each
+district name. A district marked `parsed` is cut into the rows whose LEVEL is "Municipality of <district>".
 
 ## National boundary files
 
@@ -98,6 +102,7 @@ extra. The Faroe Islands use the Eurostat 1:10M country outline. The widening fo
 | EL | regional units | github.com/peterdsp/greece-prefectures-and-units | `aliases` in settings: GR-58 → 0303, GR-51 → 0301 |
 | BA | FBiH cantons, RS municipalities, Brčko | geoBoundaries 2013 (public domain), via github.com/vvnikola3/popisna-mapa-cg `public/data/ba`; cantons joined from their municipalities; Stanari (2014) from OpenStreetMap relation 11507203 (`data/osm/stanari.geojson`), cut out of Doboj | name |
 | ME | municipalities (25, with Tuzi and Zeta) | simplemaps (CC BY 4.0), Zeta from OpenStreetMap, via popisna-mapa-cg `public/data/me/geo-2023.json` | name |
+| RS | municipalities of the divided districts | geoBoundaries and OpenStreetMap (ODbL), via popisna-mapa-cg `public/data/rs/geo-2022.json`; a city of several municipalities is one unit, "Grad Užice" | name; `Grad Novi Sad` under `aliases` |
 | MK | municipalities (80) | geoBoundaries (CC BY 4.0), Kičevo as merged in 2013, via popisna-mapa-cg `public/data/mk/geo-2021.json` | name; three spellings under `aliases` |
 | small countries | | Eurostat GISCO countries 2024, 1:10M | ISO code |
 
@@ -116,8 +121,8 @@ states replace are hidden until "Today's countries" is switched on or the states
 ## Adding any other country
 
 Add its rows to `NUTS3 data` (Serbia has shapes in the NUTS file) or to `non-NUTS data`: whole, with its shape in
-`data/national/small_countries.topojson`, or by units, with a boundary file for them as above (Serbia, Moldova and
-Ukraine are next in the workbook's plans). Add any new states and capitals. Remove the matching entry under `notes`
+`data/national/small_countries.topojson`, or by units, with a boundary file for them as above (Moldova, Ukraine, the
+United Kingdom and northern Cyprus are next in the workbook's plans). Add any new states and capitals. Remove the matching entry under `notes`
 once a state is complete.
 
 ## Staying on NUTS 2024
@@ -131,6 +136,7 @@ boundary file for a newer version without updating the codes.
 - Local units: ČÚZK (Czechia); ÚGKK SR (Slovakia); © OpenStreetMap contributors via integralvision/geo-data-hungary, CC BY-SA (Hungary);
   Statistik Austria and Flooh Perlot, CC BY 4.0 (Austria); © swisstopo (Switzerland); Petros Dhespollari, MIT (Greece);
   geoBoundaries (Bosnia and Herzegovina, public domain; North Macedonia, CC BY 4.0); simplemaps, CC BY 4.0 (Montenegro);
-  © OpenStreetMap contributors, ODbL (Zeta, Stanari); prepared by vvnikola3/popisna-mapa-cg.
+  geoBoundaries and © OpenStreetMap contributors, ODbL (Serbia); © OpenStreetMap contributors, ODbL (Zeta, Stanari);
+  prepared by vvnikola3/popisna-mapa-cg.
 - Polygon operations: Clipper2 by Angus Johnson, Boost Software License.
 - Map: OpenFreeMap © OpenMapTiles, data from OpenStreetMap.

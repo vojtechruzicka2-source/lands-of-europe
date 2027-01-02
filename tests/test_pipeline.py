@@ -179,7 +179,7 @@ class Pipeline(unittest.TestCase):
     def test_region_marked_for_cutting_needs_units(self):
         def change(book):
             book["NUTS3 data"]["F2"] = "parsed"
-        self.assertIn("but no row of the sub-NUTS tab divides it", self.broken(change))
+        self.assertIn("is marked 'parsed', but no row", self.broken(change))
 
     def test_unit_of_a_region_not_marked_for_cutting(self):
         def change(book):
